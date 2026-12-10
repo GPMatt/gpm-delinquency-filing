@@ -470,7 +470,20 @@ function resolveAddress_(rawAddr, rawUnit, sheet2Map) {
     var propNum     = (addr.match(/^(\d+)/) || [null, null])[1];
     if (embeddedNum !== propNum) {
       var apResult = tryAddressPrefixedLookup_(embeddedNum, unit, sheet2Map);
-      if (apResult) return makeResult_(parseFullAddress_(apResult.row.addy), apResult.unit, apResult.row);
+      // The lookup matches on house number only. When the unit names its own
+      // street, the Sheet2 row must be on that street, or the notice would be
+      // filed at another property with the same number: Chatwick "2644
+      // Knightsbridge Rd. SE" was filed at 2644 Weatherby Hills Dr SE and
+      // "2657 Chatham Woods Dr. SE" at 2657 McKee Ave SW. Units with no street
+      // word ("2223 01" under 2340 Michael Ave SW) keep the number-only match.
+      if (apResult) {
+        var unitStreet = streetWordOf_(unitKey);
+        var rowStreet  = streetWordOf_(normalizeAddrKey_(apResult.row.addy));
+        if (unitStreet && unitStreet !== rowStreet) {
+          return { flag: true, reason: 'Embedded address street mismatch: ' + unit + ' vs ' + apResult.row.addy };
+        }
+        return makeResult_(parseFullAddress_(apResult.row.addy), apResult.unit, apResult.row);
+      }
       return { flag: true, reason: 'No Sheet2 match for embedded address: ' + embeddedNum };
     }
   }
@@ -511,6 +524,17 @@ function lookupByStreetNum_(streetNum, sheet2Map) {
     return null;
   }
   return matches.length === 1 ? sheet2Map[matches[0]] : null;
+}
+
+// Street word of a normalizeAddrKey_ key, or null when the text after the
+// house number is a unit, not a street: "2223|01" -> null, "2839|101a" -> null,
+// "2644|knightsbridge" -> "knightsbridge", "5943|8th" -> "8th".
+function streetWordOf_(key) {
+  if (!key) return null;
+  var word = key.split('|')[1] || '';
+  if (!/[a-z]/.test(word)) return null;
+  if (/^\d+[a-z]$/.test(word)) return null;
+  return word;
 }
 
 // Handle address-prefixed units: "2715 McKee Ave SW 16" → row for 2715 McKee, unit "16"
